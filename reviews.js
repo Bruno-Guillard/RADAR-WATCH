@@ -31,9 +31,9 @@
     if(!state.user||!state.pendingShare)return;
     const r=state.pendingShare;state.pendingShare=null;
     const url=safeURL(r.url)||extractURL(r.text)||extractURL(r.title);
-    const remaining=String(r.text||'').trim();
-    prepare({title:r.title,url,context:remaining===url?'':remaining,personal:true});
-    setStatus('review-form-status','Contenu partagé reçu. Vérifie les informations, puis valide la demande.');
+    const sharedTitle=String(r.title||'').trim();
+    const title=sharedTitle&&!safeURL(sharedTitle)?sharedTitle.replace(/https?:\/\/[^\s]+/g,'').trim():String(r.text||'').replace(/https?:\/\/[^\s]+/g,'').trim().slice(0,300);
+    document.dispatchEvent(new CustomEvent('radar:share-personal',{detail:{title,url}}));
   }
   async function getShare(){
     if(receivingShare)return;receivingShare=true;
@@ -42,7 +42,7 @@
     // Keep the transfer out of URLs and delete the temporary local data immediately after reading.
     if(flag){
       const clean=new URL(window.location.href);clean.searchParams.delete('share');window.history.replaceState(null,'',clean.pathname+clean.search+clean.hash);
-      if(flag==='error'){if(state.user){open();setStatus('review-form-status','Le partage a échoué. Tu peux coller le lien manuellement.',true);}return;}
+      if(flag==='error'){if(state.user)document.dispatchEvent(new CustomEvent('radar:share-personal',{detail:{error:'Le partage a échoué. Colle le lien de l’annonce manuellement.'}}));return;}
     }
     try{
       if(!('caches' in window))return;
@@ -50,7 +50,7 @@
       if(!response)return;
       const payload=await response.json();await cache.delete(transferKey);
       if(payload&&Date.now()-Number(payload.receivedAt)<60*60*1000){state.pendingShare=payload;offerShare();}
-    }catch{if(flag&&state.user){open();setStatus('review-form-status','Partage non disponible. Colle le lien manuellement.',true);}}
+    }catch{if(flag&&state.user)document.dispatchEvent(new CustomEvent('radar:share-personal',{detail:{error:'Partage non disponible. Colle le lien de l’annonce manuellement.'}}));}
     }finally{receivingShare=false;}
   }
   async function loadReviews(){

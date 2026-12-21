@@ -97,6 +97,14 @@ const RadarCloud = (() => {
   const loadListings=()=>readAll('radar_watch_listings');
   const loadChoices=()=>readAll('radar_watch_choices','*',{order:'listing_id.asc'});
   const loadReviews=()=>readAll('radar_watch_reviews');
+  const loadDossiers=()=>readAll('radar_watch_dossiers','*',{order:'item_key.asc'});
+  async function saveDossier(itemKey,values,existing){
+    const owner_id=session?.user?.id;if(!owner_id)throw new AuthError('Session expirée.');
+    const body=existing?{...values,updated_at:new Date().toISOString()}:{...values,owner_id,item_key:itemKey};
+    const q=existing?new URLSearchParams({item_key:'eq.'+itemKey,owner_id:'eq.'+owner_id,select:'*'}):new URLSearchParams({select:'*'});
+    const data=await authed('/rest/v1/radar_watch_dossiers?'+q,{method:existing?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
+    if(!Array.isArray(data)||data.length!==1)throw new Error('La fiche n’a pas été enregistrée.');return data[0];
+  }
   async function createReview(values){
     const user_id=session?.user?.id;if(!user_id)throw new AuthError('Session expirée.');
     const data=await authed('/rest/v1/radar_watch_reviews?select=*',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({...values,owner_id:user_id})});
@@ -128,5 +136,5 @@ const RadarCloud = (() => {
     }
     return result;
   }
-  return {AuthError,restore,signIn,signOut,loadListings,loadChoices,loadHistory,patchChoices,loadReviews,createReview,archiveReview};
+  return {AuthError,restore,signIn,signOut,loadListings,loadChoices,loadHistory,patchChoices,loadReviews,createReview,archiveReview,loadDossiers,saveDossier};
 })();

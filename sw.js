@@ -1,4 +1,4 @@
-const CACHE='radar-watch-v1.3.0';
+const CACHE='radar-watch-v1.4.0';
 const TRANSFER_CACHE='radar-share-transfer-v1';
 const ASSETS=['./','./index.html','./styles.css','./cloud.js','./app.js','./reviews.js','./manifest.webmanifest','./icons/radar-192.png','./icons/radar-512.png','./icons/radar-maskable.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));

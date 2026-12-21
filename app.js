@@ -5,8 +5,8 @@
   const budgets=Object.fromEntries(FAMILIES);
   const allowedPlatform=w=>['vinted','ebay','leboncoin'].includes(String(w.platform||'').toLowerCase().replace(/[^a-z]/g,''));
   const names={available:'Disponible',unverified:'À vérifier',sold:'Vendue',removed:'Supprimée'};
-  const state={listings:[],reviews:[],reviewsByListing:new Map(),personalFinds:new Map(),personalDialogKey:null,reviewsLoaded:false,choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
-  let toastTimer,installPrompt=null,refreshVersion=0,authVersion=0;
+  const state={listings:[],reviews:[],reviewsByListing:new Map(),personalFinds:new Map(),personalDialogKey:null,reviewsLoaded:false,dossiers:new Map(),dossiersLoaded:false,editor:null,choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
+  let toastTimer,installPrompt=null,refreshVersion=0,authVersion=0,dossierVersion=0;
   const euro=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:Number(n)%1===0?0:2}).format(Number(n));
   const date=v=>v?new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(new Date(v)):'Non renseignée';
   const shortDate=v=>v?new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short'}).format(new Date(v)):'—';
@@ -24,11 +24,11 @@
   function errorMessage(error){return error?.message||'Une erreur est survenue.';}
   function handleError(error){if(error instanceof RadarCloud.AuthError){showSignedOut(errorMessage(error));}else{setStatus(errorMessage(error),true);toast(errorMessage(error));}}
   function showSignedOut(message=''){
-    ++authVersion;++refreshVersion;
+    ++authVersion;++refreshVersion;++dossierVersion;
     document.dispatchEvent(new CustomEvent('radar:logout'));
-    state.user=null;state.listings=[];state.reviews=[];state.reviewsByListing.clear();state.personalFinds.clear();state.personalDialogKey=null;state.reviewsLoaded=false;state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
+    state.user=null;state.listings=[];state.reviews=[];state.reviewsByListing.clear();state.personalFinds.clear();state.personalDialogKey=null;state.reviewsLoaded=false;state.dossiers.clear();state.dossiersLoaded=false;state.editor=null;state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
     $('catalogue').hidden=true;$('top-actions').hidden=true;$('signin').hidden=false;
-    for(const id of ['detail-dialog','help-dialog'])if($(id).open)$(id).close();
+    for(const id of ['detail-dialog','help-dialog','dossier-dialog'])if($(id).open)$(id).close();
     $('login-error').hidden=!message;$('login-error').textContent=message;
     $('password').value='';$('login-button').disabled=false;
   }
@@ -46,7 +46,7 @@
       const [listings,choices]=await Promise.all([RadarCloud.loadListings(),RadarCloud.loadChoices()]);
       if(generation!==refreshVersion||!state.user)return;
       state.listings=listings.filter(allowedPlatform);indexReviews();state.choices=new Map(choices.map(c=>[c.listing_id,c]));state.loaded=true;
-      setStatus('Catalogue synchronisé.');render();document.dispatchEvent(new CustomEvent('radar:refresh'));
+      setStatus('Catalogue synchronisé.');render();refreshDossiers();document.dispatchEvent(new CustomEvent('radar:refresh'));
     }catch(error){if(generation===refreshVersion)handleError(error);}
     finally{if(generation===refreshVersion){state.loading=false;$('refresh').disabled=false;$('refresh').textContent='↻ Actualiser';render();renderDetailButtons();}}
   }
@@ -60,6 +60,30 @@
     if(/^ebay\.(fr|com|de|es|it|be|nl|co\.uk|at|ie|ch)$/.test(host)&&(m=u.pathname.match(/^\/itm\/(?:[^/]+\/)?(\d{6,})(?:\/|$)/)))return 'ebay:'+m[1];
     if(host==='leboncoin.fr'&&(m=u.pathname.match(/\/(\d+)(?:\.htm)?\/?$/)))return 'leboncoin:'+m[1];
     u.hash='';return u.href;
+  }
+  const dossierKeyFor=w=>listingKey(w.url)||('listing:'+w.id);
+  const dossierFor=w=>state.dossiers.get(dossierKeyFor(w));
+  function safeChatURL(value){
+    const href=safeURL(value);if(!href)return null;
+    const u=new URL(href);
+    if(u.port||!['chatgpt.com','chat.openai.com'].includes(u.hostname))return null;
+    if(!/^\/(?:g\/[A-Za-z0-9_-]+\/)?c\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/?$/i.test(u.pathname))return null;
+    return 'https://'+u.hostname+u.pathname.replace(/\/$/,'');
+  }
+  function coverURL(data){
+    return typeof data==='string'&&data.length>=12&&data.length<=90000&&/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(data)?'data:image/jpeg;base64,'+data:null;
+  }
+  async function refreshDossiers(){
+    if(!state.user)return false;
+    const gen=++dossierVersion;
+    try{
+      const data=await RadarCloud.loadDossiers();if(gen!==dossierVersion||!state.user)return false;
+      state.dossiers=new Map(data.map(r=>[r.item_key,r]));state.dossiersLoaded=true;indexReviews();render();if($('detail-dialog').open)renderDetailDossier();return true;
+    }catch(error){if(gen===dossierVersion){state.dossiersLoaded=true;render();toast('Fiches privées : '+errorMessage(error));}return false;}
+  }
+  function chatLink(dossier,cls='chat-card-link'){
+    const href=safeChatURL(dossier?.chat_url);if(!href)return null;
+    const a=el('a',cls,'↗ Discussion ChatGPT');a.href=href;a.target='_blank';a.rel='noopener noreferrer';return a;
   }
   function indexReviews(){
     const keys=new Map(),ids=new Set(state.listings.map(w=>w.id));state.reviewsByListing=new Map();
@@ -81,14 +105,16 @@
       if(!manual.has(key))manual.set(key,[]);
       manual.get(key).push(row);
     }
+    for(const d of state.dossiers.values())if(d.personal&&!manual.has(d.item_key))manual.set(d.item_key,[]);
     state.personalFinds=new Map();
     for(const [key,seeds] of manual){
       const ordered=[...seeds].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
       const listing=state.listings.find(w=>w.id===keys.get(key))||null;
       const rows=listing?state.reviewsByListing.get(listing.id)||[]:[...seeds].sort(newest);
-      const url=safeURL(ordered[0].source_url),platform=listing?.platform||platformForURL(url);
-      const title=listing?.title||ordered.find(r=>r.title?.trim()&&!safeURL(r.title.trim()))?.title||'Annonce partagée';
-      state.personalFinds.set(key,{key,listing,rows,url,title,platform,created_at:ordered[0].created_at});
+      const dossier=state.dossiers.get(key),url=safeURL(dossier?.source_url||ordered[0]?.source_url),platform=listing?.platform||platformForURL(url);
+      if(!url)continue;
+      const title=listing?.title||dossier?.title?.trim()||ordered.find(r=>r.title?.trim()&&!safeURL(r.title.trim()))?.title||'Annonce partagée';
+      state.personalFinds.set(key,{key,listing,rows,url,title,platform,dossier,created_at:ordered[0]?.created_at||dossier?.created_at});
     }
   }
   function platformForURL(url){
@@ -170,9 +196,9 @@
     const q=plain(state.search.trim()),finds=[...state.personalFinds.values()]
       .filter(f=>!q||plain([f.title,f.platform,f.listing?.reference,f.rows.map(r=>r.context).join(' ')].join(' ')).includes(q))
       .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
-    $('result-count').textContent=state.reviewsLoaded?(finds.length===1?'1 montre personnelle':finds.length+' montres personnelles'):'Chargement…';
+    $('result-count').textContent=(state.reviewsLoaded&&state.dossiersLoaded)?(finds.length===1?'1 montre personnelle':finds.length+' montres personnelles'):'Chargement…';
     $('mark-all').hidden=true;$('listings').replaceChildren(...finds.map(renderPersonalCard));
-    $('empty').hidden=!!finds.length||!state.reviewsLoaded;
+    $('empty').hidden=!!finds.length||!state.reviewsLoaded||!state.dossiersLoaded;
     if(!$('empty').hidden){$('empty-title').textContent=q?'Aucune trouvaille correspondante':'Aucune trouvaille pour le moment';$('empty-text').textContent=q?'Essaie une autre recherche.':'Partage une annonce depuis Vinted ou ajoute son lien pour conserver ton analyse et tes échanges.';$('empty-action').hidden=true;}
   }
   function personalLink(f){
@@ -181,18 +207,18 @@
   function renderPersonalCard(f){
     if(f.listing)return renderCard(f.listing,true);
     const card=el('article','watch-card personal-watch');card.dataset.personal=f.key;
-    const media=el('button','photo-button');media.type='button';media.setAttribute('aria-label','Afficher les détails : '+f.title);media.append(photo({title:f.title,image_url:null}));media.addEventListener('click',()=>openPersonalDetail(f));
+    const media=el('button','photo-button');media.type='button';media.setAttribute('aria-label','Afficher les détails : '+f.title);media.append(photo({title:f.title,image_url:null},'watch-photo',f.dossier?.cover_jpeg));media.addEventListener('click',()=>openPersonalDetail(f));
     const body=el('div','card-body'),meta=el('div','meta');meta.append(el('span','platform-name',f.platform),el('span','',shortDate(f.created_at)));
     const h=el('h2','card-title'),hbtn=el('button','',f.title);hbtn.type='button';hbtn.addEventListener('click',()=>openPersonalDetail(f));h.append(hbtn);
     const ready=f.rows.some(reviewReady),pending=f.rows.some(r=>r.status==='pending');
     const badge=el('button','catalogue-review-badge '+(ready?'ready':'pending'),ready?'✓ Analyse RADAR':pending?'◷ Analyse en attente':'✎ Dossier RADAR');badge.type='button';badge.addEventListener('click',()=>openPersonalDetail(f));
-    body.append(meta,h,el('p','reference','Ajoutée par toi'),badge);
+    body.append(meta,h,el('p','reference','Ajoutée par toi'));if(f.rows.length)body.append(badge);const chat=chatLink(f.dossier);if(chat)body.append(chat);
     const actions=el('div','card-actions personal-actions'),open=el('button','secondary','Voir la fiche');open.type='button';open.addEventListener('click',()=>openPersonalDetail(f));actions.append(personalLink(f),open);
     card.append(media,body,actions);return card;
   }
-  function photo(w,cls='watch-photo'){
+  function photo(w,cls='watch-photo',cover=null){
     const placeholder=()=>{const p=el('div','photo-placeholder');p.append(el('span','','◷'),el('small','','Photo indisponible'));return p;};
-    const url=safeURL(w.image_url);
+    const url=coverURL(cover||dossierFor(w)?.cover_jpeg)||safeURL(w.image_url);
     if(!url)return placeholder();
     const img=el('img',cls);img.alt=w.title;img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
     img.addEventListener('error',()=>{img.replaceWith(placeholder());},{once:true});img.src=url;return img;
@@ -232,7 +258,7 @@
     body.append(meta,h,el('p','reference',w.reference||w.family),priceBlock(w),el('span','fees',w.fees_eur!=null?'+ '+euro(w.fees_eur)+' de frais':'Frais non renseignés'));
     if(personal)body.append(el('span','personal-card-note','Ajoutée par toi'));
     if(w.highlights)body.append(el('p','highlights',w.highlights));
-    const badge=reviewBadge(w);if(badge)body.append(badge);
+    const badge=reviewBadge(w);if(badge)body.append(badge);const chat=chatLink(dossierFor(w));if(chat)body.append(chat);
     const actions=el('div','card-actions');actions.append(sourceLink(w),action(w,'favorite'),action(w,'excluded'));
     card.append(media,body,actions);return card;
   }
@@ -274,6 +300,22 @@
   function renderDetailButtons(){
     const root=$('detail-buttons'),w=state.listings.find(x=>x.id===state.dialogId);
     if(root&&w)root.replaceChildren(action(w,'favorite',true),action(w,'excluded',true));
+  }
+  function detailContext(){
+    const f=state.personalFinds.get(state.personalDialogKey),w=state.listings.find(x=>x.id===state.dialogId)||f?.listing;
+    if(w)return {key:dossierKeyFor(w),title:w.title,url:w.url,personal:!!(f||state.personalFinds.get(dossierKeyFor(w))),w};
+    if(f)return {key:f.key,title:f.title,url:f.url,personal:true,f};
+    return null;
+  }
+  function renderDetailDossier(){
+    const root=$('detail-chat'),context=detailContext();if(!root||!context)return;
+    const d=state.dossiers.get(context.key);root.replaceChildren();
+    root.append(el('h3','','Notre discussion'),el('p','detail-chat-note',d?.chat_url?'Retrouve cette montre dans sa discussion ChatGPT.':'Associe une conversation ChatGPT privée pour retrouver nos échanges et y déposer tes captures d’écran.'));
+    const a=chatLink(d,'detail-chat-open');if(a){a.textContent='Ouvrir notre discussion ↗';root.append(a);}
+    const edit=el('button','secondary',d?.chat_url?'Modifier le lien / la photo':'Associer une discussion / photo');edit.type='button';edit.addEventListener('click',()=>openDossier(context));root.append(edit);
+    const wrap=$('personal-detail-photo');
+    if(wrap){const cover=coverURL(d?.cover_jpeg);wrap.replaceChildren();wrap.hidden=!cover;if(cover)wrap.append(photo({title:context.title},'detail-photo',d.cover_jpeg));}
+    const listingWrap=$('listing-detail-photo');if(listingWrap&&context.w)listingWrap.replaceChildren(photo(context.w,'detail-photo'));
   }
   function renderDetailReviews(){
     const root=$('detail-reviews'),personal=state.personalFinds.get(state.personalDialogKey),w=state.listings.find(x=>x.id===state.dialogId)||personal?.listing;
@@ -326,22 +368,25 @@
     if(f.listing){openDetail(f.listing);return;}
     state.dialogId=null;state.personalDialogKey=f.key;
     const root=el('div','personal-detail');root.append(el('p','detail-label',f.platform+' · Trouvaille personnelle'),el('h2','personal-detail-title',f.title),el('p','detail-label','Ajoutée le '+date(f.created_at)));
-    const actions=el('div','personal-detail-actions'),link=personalLink(f);const reply=el('button','secondary','Ajouter une réponse du vendeur');reply.type='button';
-    reply.addEventListener('click',()=>{const current=state.personalFinds.get(f.key)||f;const last=current.rows[0];$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:followup',{detail:{...last,listing_id:current.listing?.id||null,title:current.title,source_url:current.url}}));});
-    actions.append(link,reply);root.append(actions);
+    const image=el('div','personal-detail-photo');image.id='personal-detail-photo';image.hidden=true;root.append(image);
+    const actions=el('div','personal-detail-actions'),link=personalLink(f);actions.append(link);
+    if(f.rows.length){const reply=el('button','secondary','Ajouter une réponse du vendeur');reply.type='button';
+      reply.addEventListener('click',()=>{const current=state.personalFinds.get(f.key)||f;const last=current.rows[0];$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:followup',{detail:{...last,listing_id:current.listing?.id||null,title:current.title,source_url:current.url}}));});actions.append(reply);}
+    root.append(actions);
+    const chat=el('section','detail-chat');chat.id='detail-chat';root.append(chat);
     const reviews=el('section','linked-review');reviews.id='detail-reviews';root.append(reviews);
-    $('detail-content').replaceChildren(root);renderDetailReviews();if(!$('detail-dialog').open)$('detail-dialog').showModal();
+    $('detail-content').replaceChildren(root);renderDetailDossier();renderDetailReviews();if(!$('detail-dialog').open)$('detail-dialog').showModal();
   }
   async function openDetail(w){
     state.personalDialogKey=null;state.dialogId=w.id;
-    const layout=el('div','detail-layout'),ph=el('div','detail-photo-wrap');ph.append(photo(w,'detail-photo'));
+    const layout=el('div','detail-layout'),ph=el('div','detail-photo-wrap');ph.id='listing-detail-photo';ph.append(photo(w,'detail-photo'));
     const main=el('div','detail-main');main.append(el('p','detail-label',w.platform+' · '+w.family),el('h2','',w.title),el('p','reference',w.reference||'Référence non confirmée'),priceBlock(w),el('p','fees',w.fees_eur!=null?'+ '+euro(w.fees_eur)+' de frais · Total '+euro(Number(w.price_eur)+Number(w.fees_eur)):'Frais non renseignés'));
     if(w.original_currency&&w.original_currency!=='EUR'&&w.original_price!=null)main.append(el('p','detail-label','Prix d’origine : '+w.original_price+' '+w.original_currency));
     const lines=el('ul','detail-list');detailLine(lines,'Statut',names[w.availability]||'À vérifier');detailLine(lines,'Découverte',date(w.first_seen_at));detailLine(lines,'Vérification',date(w.last_checked_at));detailLine(lines,'Budget','< '+budgets[w.family]+' €');main.append(lines,sourceLink(w));
     const analyse=el('button','secondary detail-analyse','✎ Demander une analyse');analyse.type='button';analyse.addEventListener('click',()=>{$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:analyse',{detail:w}));});main.append(analyse);
     const buttons=el('div','detail-choices');buttons.id='detail-buttons';main.append(buttons);
-    const notes=el('div','detail-row'),reviews=el('section','linked-review');reviews.id='detail-reviews';reviews.hidden=true;notes.append(reviews);detailSection(notes,'État apparent',w.condition_note||'Non renseigné.');detailSection(notes,'Défauts et points à contrôler',w.defects);detailSection(notes,'Points intéressants',w.highlights);
-    const hs=el('section','detail-section'),hl=el('ul','detail-list');hs.append(el('h3','','Historique des prix'),hl);hl.append(el('li','','Chargement…'));notes.append(hs);layout.append(ph,main,notes);$('detail-content').replaceChildren(layout);renderDetailButtons();renderDetailReviews();
+    const notes=el('div','detail-row'),reviews=el('section','linked-review'),chat=el('section','detail-chat');chat.id='detail-chat';reviews.id='detail-reviews';reviews.hidden=true;notes.append(chat,reviews);detailSection(notes,'État apparent',w.condition_note||'Non renseigné.');detailSection(notes,'Défauts et points à contrôler',w.defects);detailSection(notes,'Points intéressants',w.highlights);
+    const hs=el('section','detail-section'),hl=el('ul','detail-list');hs.append(el('h3','','Historique des prix'),hl);hl.append(el('li','','Chargement…'));notes.append(hs);layout.append(ph,main,notes);$('detail-content').replaceChildren(layout);renderDetailButtons();renderDetailDossier();renderDetailReviews();
     if(!$('detail-dialog').open)$('detail-dialog').showModal();markSeen(w);
     try{
       const rows=await RadarCloud.loadHistory(w.id);
@@ -362,12 +407,75 @@
   $('sort').addEventListener('change',e=>{state.sort=e.target.value;render();});
   $('search').addEventListener('input',e=>{state.search=e.target.value;render();});
   $('mark-all').addEventListener('click',markAll);
-  $('personal-add').addEventListener('click',()=>document.dispatchEvent(new CustomEvent('radar:personal-add')));
+  function dossierStatus(message,error=false){$('dossier-status').textContent=message;$('dossier-status').classList.toggle('error',error);}
+  function previewCover(){
+    const url=coverURL(state.editor?.cover);
+    $('dossier-preview').hidden=!url;$('dossier-remove-photo').hidden=!url;
+    if(url)$('dossier-preview').src=url;else $('dossier-preview').removeAttribute('src');
+  }
+  function openDossier({key=null,title='',url='',personal=false}={}){
+    if(!state.user)return;
+    const existing=state.dossiers.get(key||listingKey(url));
+    state.editor={key:key||existing?.item_key||null,enteredPersonalAdd:!key,personal:personal||!!existing?.personal,cover:existing?.cover_jpeg||null,coverChanged:false,busy:false};
+    $('dossier-heading').textContent=key?'Fiche et discussion':'Ajouter une montre';
+    $('dossier-title').value=String(existing?.title||title||'').slice(0,300);
+    $('dossier-source').value=safeURL(existing?.source_url||url)||'';$('dossier-source').readOnly=!!state.editor.key;$('dossier-source').required=!state.editor.key;
+    $('dossier-chat-url').value=safeChatURL(existing?.chat_url)||'';
+    $('dossier-photo').value='';$('dossier-save').disabled=false;previewCover();dossierStatus('');
+    if(!$('dossier-dialog').open)$('dossier-dialog').showModal();
+  }
+  async function shrinkPhoto(file){
+    if(!file||!/^image\/(jpeg|png|webp|avif)$/.test(file.type)||file.size>15000000)throw new Error('Choisis une image JPG, PNG, WebP ou AVIF de moins de 15 Mo.');
+    const source=await createImageBitmap(file);
+    try{
+      const c=document.createElement('canvas'),scale=Math.min(1,512/Math.max(source.width,source.height));
+      c.width=Math.max(1,Math.round(source.width*scale));c.height=Math.max(1,Math.round(source.height*scale));
+      const ctx=c.getContext('2d');ctx.fillStyle='#eee';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(source,0,0,c.width,c.height);
+      for(const q of [.78,.62,.48,.35,.22]){const data=c.toDataURL('image/jpeg',q).split(',')[1];if(coverURL(data))return data;}
+      throw new Error('Cette photo est trop volumineuse. Essaie une image recadrée.');
+    }finally{source.close();}
+  }
+  $('dossier-photo').addEventListener('change',async e=>{
+    const ed=state.editor,file=e.target.files?.[0];if(!ed||!file)return;
+    ed.busy=true;$('dossier-save').disabled=true;dossierStatus('Préparation de la photo…');
+    try{const data=await shrinkPhoto(file);if(state.editor!==ed)return;ed.cover=data;ed.coverChanged=true;previewCover();dossierStatus('Photo prête à enregistrer.');}
+    catch(error){if(state.editor===ed)dossierStatus(errorMessage(error),true);}
+    finally{if(state.editor===ed){ed.busy=false;$('dossier-save').disabled=false;}}
+  });
+  $('dossier-remove-photo').addEventListener('click',()=>{if(!state.editor)return;state.editor.cover=null;state.editor.coverChanged=true;$('dossier-photo').value='';previewCover();});
+  $('dossier-form').addEventListener('submit',async e=>{
+    e.preventDefault();const ed=state.editor;if(!ed||!state.user||ed.busy)return;
+    const raw=$('dossier-source').value.trim(),url=raw?safeURL(raw):null,key=ed.key||listingKey(url);
+    const chatRaw=$('dossier-chat-url').value.trim(),chat=chatRaw?safeChatURL(chatRaw):null;
+    if(!key||(!ed.key&&!url)||(raw&&!url)){dossierStatus('Ajoute un lien HTTPS valide de l’annonce.',true);return;}
+    if(key.length>2048||raw.length>2048){dossierStatus('Lien de l’annonce trop long.',true);return;}
+    if(chatRaw&&!chat){dossierStatus('Utilise l’adresse privée de la conversation ChatGPT (pas un lien de partage).',true);return;}
+    ed.busy=true;$('dossier-save').disabled=true;dossierStatus('Enregistrement…');
+    const auth=authVersion;
+    try{
+      if(!state.dossiersLoaded&&!(await refreshDossiers()))throw new Error('Impossible de charger tes fiches privées. Actualise puis réessaie.');
+      if(auth!==authVersion||state.editor!==ed)return;
+      const existing=state.dossiers.get(key),title=$('dossier-title').value.trim().slice(0,300);
+      const values={source_url:url||existing?.source_url||null,title:title||existing?.title||'Annonce personnelle',personal:ed.personal||!!existing?.personal,chat_url:!ed.key&&!chatRaw?existing?.chat_url||null:chat,cover_jpeg:ed.coverChanged?ed.cover:existing?.cover_jpeg||ed.cover||null};
+      const saved=await RadarCloud.saveDossier(key,values,!!existing);
+      if(auth!==authVersion||state.editor!==ed)return;
+      ++dossierVersion;state.dossiers.set(key,saved);state.dossiersLoaded=true;indexReviews();
+      $('dossier-dialog').close();
+      if(ed.enteredPersonalAdd){state.tab='personal';state.search='';$('search').value='';}
+      render();if($('detail-dialog').open)renderDetailDossier();toast('Fiche enregistrée.');
+    }catch(error){
+      if(auth===authVersion&&state.editor===ed)dossierStatus(error.status===409?'Cette discussion est déjà associée à une autre montre, ou la fiche existe sur un autre appareil. Actualise puis réessaie.':errorMessage(error),true);
+    }finally{if(state.editor===ed){ed.busy=false;$('dossier-save').disabled=false;}}
+  });
+  $('dossier-dialog').addEventListener('close',()=>{state.editor=null;});
+  $('personal-add').addEventListener('click',()=>openDossier({personal:true}));
+  document.addEventListener('radar:share-personal',e=>{if(state.user&&e.detail){openDossier({title:e.detail.title,url:e.detail.url,personal:true});if(e.detail.error)dossierStatus(e.detail.error,true);}});
+
   function openHelp(){if(!$('help-dialog').open)$('help-dialog').showModal();}
   $('help').addEventListener('click',openHelp);$('empty-action').addEventListener('click',openHelp);
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
   $('detail-dialog').addEventListener('close',()=>{state.dialogId=null;state.personalDialogKey=null;});
-  for(const id of ['detail-dialog','help-dialog'])$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).close();});
+  for(const id of ['detail-dialog','help-dialog','dossier-dialog'])$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).close();});
   $('copy-command').addEventListener('click',async()=>{
     try{await navigator.clipboard.writeText($('radar-command').value);$('copy-status').textContent='Commande copiée. Colle-la dans RADAR.';}catch{$('radar-command').focus();$('radar-command').select();$('copy-status').textContent='Sélectionne et copie le texte.';}
   });

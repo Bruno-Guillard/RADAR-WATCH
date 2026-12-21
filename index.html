@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f3f1ec">
   <meta name="description" content="Catalogue personnel de montres Seiko vintage repérées par RADAR.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://busesheskvlgpuewlskj.supabase.co; img-src 'self' https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://busesheskvlgpuewlskj.supabase.co; img-src 'self' https: data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>RADAR WATCH</title>
   <link rel="icon" href="icons/radar-192.png">
   <link rel="apple-touch-icon" href="icons/radar-192.png">
@@ -79,6 +79,32 @@
   </main>
   <dialog id="detail-dialog"><div class="dialog-shell"><button class="close-btn" data-close="detail-dialog" aria-label="Fermer">×</button><div id="detail-content"></div></div></dialog>
   <dialog id="help-dialog"><div class="dialog-shell help-dialog"><button class="close-btn" data-close="help-dialog" aria-label="Fermer">×</button><h2>Actualiser tes recherches</h2><p>Le bouton « Actualiser » recharge les annonces déjà enregistrées dans Supabase. Seul ton Dot RADAR effectue la recherche sur Internet.</p><p>Copie la commande suivante, puis envoie-la à RADAR. Lorsqu'il a terminé, reviens ici et actualise le catalogue.</p><label for="radar-command">Commande RADAR</label><textarea id="radar-command" readonly rows="6">Actualise le catalogue RADAR WATCH uniquement sur Vinted, eBay et Leboncoin, pour des annonces livrables en France (ou disponibles en remise en main propre en France). Recherche les Sportsmatic à moins de 150 €, les Lord Matic à moins de 170 €, les King Quartz à moins de 130 €, les Seiko 7005 et 7006 à moins de 60 €, et les QZ à moins de 80 €. Ne recherche aucune autre plateforme et conserve les anciennes annonces en base. Enregistre et actualise uniquement les annonces vérifiables dans public.radar_watch_listings sans modifier mes choix personnels. Indique-moi le nombre d'annonces enregistrées.</textarea><button class="primary" id="copy-command">Copier la commande</button><p id="copy-status" role="status"></p><p class="fine">Aucune recherche automatique ni notification n'est lancée depuis cette application.</p></div></dialog>
+  <dialog id="dossier-dialog">
+    <div class="dialog-shell dossier-shell">
+      <button class="close-btn" data-close="dossier-dialog" aria-label="Fermer">×</button>
+      <h2 id="dossier-heading">Ajouter une montre</h2>
+      <form id="dossier-form">
+        <label for="dossier-title">Nom de la montre</label>
+        <input id="dossier-title" maxlength="300" placeholder="Seiko Lord Matic cadran bleu">
+        <label for="dossier-source">Lien de l'annonce</label>
+        <input id="dossier-source" type="url" maxlength="2048" placeholder="https://…">
+        <div class="dossier-chat-box">
+          <h3>Discussion ChatGPT privée</h3>
+          <p>Crée une discussion dans ton projet Montres et copie son adresse depuis la barre du navigateur. N'utilise pas le bouton Partager de ChatGPT.</p>
+          <a class="dossier-open-home" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Ouvrir ChatGPT ↗</a>
+          <label for="dossier-chat-url">Adresse de la discussion (facultatif)</label>
+          <input id="dossier-chat-url" type="url" maxlength="400" placeholder="https://chatgpt.com/c/…">
+        </div>
+        <label for="dossier-photo">Photo de couverture (facultative)</label>
+        <p class="fine">Choisis une photo de la montre depuis ta galerie. Elle sera réduite et conservée dans ta fiche privée, pas envoyée à ChatGPT.</p>
+        <img id="dossier-preview" class="dossier-preview" alt="Aperçu de la photo de couverture" hidden>
+        <input id="dossier-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif">
+        <button id="dossier-remove-photo" type="button" class="secondary" hidden>Retirer la photo</button>
+        <button class="primary" type="submit" id="dossier-save">Enregistrer la fiche</button>
+        <p id="dossier-status" role="status"></p>
+      </form>
+    </div>
+  </dialog>
   <dialog id="assistant-dialog">
     <div class="dialog-shell assistant-shell">
       <button class="close-btn" id="assistant-close" aria-label="Fermer">×</button>
