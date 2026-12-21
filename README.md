@@ -28,3 +28,12 @@ Les photos distantes peuvent ne pas être accessibles (protection anti-hotlink, 
 ## Développement
 
 Aucune dépendance externe JavaScript. Pour tester localement, lancer `python3 -m http.server 8765` depuis le dépôt et ouvrir http://localhost:8765. La connexion nécessite le compte autorisé et Internet.
+
+## V1.1 — Assistant d'achat
+
+- Le catalogue affiche uniquement Vinted, eBay et Leboncoin. Les annonces et choix précédemment enregistrés sur les autres plateformes ne sont pas supprimés.
+- Sur Android, installer la PWA via Chrome. La cible de partage du système peut nécessiter une réinstallation de l'application après cette mise à jour. Vinted → Partager → RADAR WATCH ouvre un formulaire de demande prérempli avec le lien et/ou le texte que Vinted fournit. La cible de partage ne lit ni l'écran ni la session Vinted, et ne déclenche aucune requête vers Vinted.
+- L'enregistrement de la demande exige une validation explicite. Le contenu partagé est conservé temporairement sur l'appareil par le service worker puis effacé après lecture ; le texte de la demande validée est stocké dans la table privée `radar_watch_reviews`.
+- Depuis l'application, l'Assistant ou le bouton « Demander une analyse » d'une annonce permet d'ajouter un dossier. Pour une conversation, copier seulement le texte pertinent du vendeur dans le champ dédié.
+- Dans « Mes dossiers », copier la commande RADAR et l'envoyer au Dot. RADAR traite les demandes non archivées en attente via sa connexion Supabase. Cliquer sur « Actualiser les réponses » après son retour. L'application n'invoque pas un modèle d'IA directement et n'envoie aucun message à Vinted.
+- Si l'annonce n'est pas accessible avec le lien, compléter manuellement les informations. Cette version ne transmet pas les captures d'écran automatiquement.

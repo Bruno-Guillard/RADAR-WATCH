@@ -96,6 +96,17 @@ const RadarCloud = (() => {
   }
   const loadListings=()=>readAll('radar_watch_listings');
   const loadChoices=()=>readAll('radar_watch_choices','*',{order:'listing_id.asc'});
+  const loadReviews=()=>readAll('radar_watch_reviews');
+  async function createReview(values){
+    const user_id=session?.user?.id;if(!user_id)throw new AuthError('Session expirée.');
+    const data=await authed('/rest/v1/radar_watch_reviews?select=*',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({...values,owner_id:user_id})});
+    if(!Array.isArray(data)||data.length!==1)throw new Error('La demande n’a pas été enregistrée.');return data[0];
+  }
+  async function archiveReview(id,value){
+    const q=new URLSearchParams({id:'eq.'+id,select:'*'});
+    const data=await authed('/rest/v1/radar_watch_reviews?'+q,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({archived:value})});
+    if(!Array.isArray(data)||data.length!==1)throw new Error('Le dossier n’a pas été modifié.');return data[0];
+  }
   const loadHistory=id=>readAll('radar_watch_price_history','price_eur,observed_at',{listing_id:'eq.'+id,order:'observed_at.desc,id.desc'});
   async function patchChoices(ids,fields) {
     if(!ids.length)return [];
@@ -117,5 +128,5 @@ const RadarCloud = (() => {
     }
     return result;
   }
-  return {AuthError,restore,signIn,signOut,loadListings,loadChoices,loadHistory,patchChoices};
+  return {AuthError,restore,signIn,signOut,loadListings,loadChoices,loadHistory,patchChoices,loadReviews,createReview,archiveReview};
 })();

@@ -3,6 +3,7 @@
   const $=id=>document.getElementById(id);
   const FAMILIES=[['Sportsmatic',150],['Lord Matic',170],['King Quartz',130],['7005',60],['7006',60],['QZ',80]];
   const budgets=Object.fromEntries(FAMILIES);
+  const allowedPlatform=w=>['vinted','ebay','leboncoin'].includes(String(w.platform||'').toLowerCase().replace(/[^a-z]/g,''));
   const names={available:'Disponible',unverified:'À vérifier',sold:'Vendue',removed:'Supprimée'};
   const state={listings:[],choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
   let toastTimer,installPrompt=null,refreshVersion=0,authVersion=0;
@@ -24,6 +25,7 @@
   function handleError(error){if(error instanceof RadarCloud.AuthError){showSignedOut(errorMessage(error));}else{setStatus(errorMessage(error),true);toast(errorMessage(error));}}
   function showSignedOut(message=''){
     ++authVersion;++refreshVersion;
+    document.dispatchEvent(new CustomEvent('radar:logout'));
     state.user=null;state.listings=[];state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
     $('catalogue').hidden=true;$('top-actions').hidden=true;$('signin').hidden=false;
     for(const id of ['detail-dialog','help-dialog'])if($(id).open)$(id).close();
@@ -31,7 +33,7 @@
     $('password').value='';$('login-button').disabled=false;
   }
   function showSignedIn(user){
-    state.user=user;$('signin').hidden=true;$('catalogue').hidden=false;$('top-actions').hidden=false;
+    state.user=user;document.dispatchEvent(new CustomEvent('radar:login',{detail:user}));$('signin').hidden=true;$('catalogue').hidden=false;$('top-actions').hidden=false;
     $('search').value='';$('sort').value='recent';
     render();refresh();
   }
@@ -43,8 +45,8 @@
     try{
       const [listings,choices]=await Promise.all([RadarCloud.loadListings(),RadarCloud.loadChoices()]);
       if(generation!==refreshVersion||!state.user)return;
-      state.listings=listings;state.choices=new Map(choices.map(c=>[c.listing_id,c]));state.loaded=true;
-      setStatus('Catalogue synchronisé.');render();
+      state.listings=listings.filter(allowedPlatform);state.choices=new Map(choices.map(c=>[c.listing_id,c]));state.loaded=true;
+      setStatus('Catalogue synchronisé.');render();document.dispatchEvent(new CustomEvent('radar:refresh'));
     }catch(error){if(generation===refreshVersion)handleError(error);}
     finally{if(generation===refreshVersion){state.loading=false;$('refresh').disabled=false;$('refresh').textContent='↻ Actualiser';render();renderDetailButtons();}}
   }
@@ -196,6 +198,7 @@
     const main=el('div','detail-main');main.append(el('p','detail-label',w.platform+' · '+w.family),el('h2','',w.title),el('p','reference',w.reference||'Référence non confirmée'),priceBlock(w),el('p','fees',w.fees_eur!=null?'+ '+euro(w.fees_eur)+' de frais · Total '+euro(Number(w.price_eur)+Number(w.fees_eur)):'Frais non renseignés'));
     if(w.original_currency&&w.original_currency!=='EUR'&&w.original_price!=null)main.append(el('p','detail-label','Prix d’origine : '+w.original_price+' '+w.original_currency));
     const lines=el('ul','detail-list');detailLine(lines,'Statut',names[w.availability]||'À vérifier');detailLine(lines,'Découverte',date(w.first_seen_at));detailLine(lines,'Vérification',date(w.last_checked_at));detailLine(lines,'Budget','< '+budgets[w.family]+' €');main.append(lines,sourceLink(w));
+    const analyse=el('button','secondary detail-analyse','✎ Demander une analyse');analyse.type='button';analyse.addEventListener('click',()=>{$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:analyse',{detail:w}));});main.append(analyse);
     const buttons=el('div','detail-choices');buttons.id='detail-buttons';main.append(buttons);
     const notes=el('div','detail-row');detailSection(notes,'État apparent',w.condition_note||'Non renseigné.');detailSection(notes,'Défauts et points à contrôler',w.defects);detailSection(notes,'Points intéressants',w.highlights);
     const hs=el('section','detail-section'),hl=el('ul','detail-list');hs.append(el('h3','','Historique des prix'),hl);hl.append(el('li','','Chargement…'));notes.append(hs);layout.append(ph,main,notes);$('detail-content').replaceChildren(layout);renderDetailButtons();

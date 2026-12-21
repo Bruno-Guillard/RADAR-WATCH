@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="cloud.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="reviews.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -21,6 +22,7 @@
       <div class="brand"><img src="icons/radar-192.png" alt="" width="44" height="44"><div><strong>RADAR WATCH</strong><small>VEILLE HORLOGÈRE</small></div></div>
       <div class="top-actions" id="top-actions" hidden>
         <button class="icon-btn" id="install" hidden title="Installer l'application" aria-label="Installer l'application">↓</button>
+        <button class="assistant-trigger" id="assistant-open" aria-label="Assistant d’achat">✎ <span>Assistant</span></button>
         <button class="icon-btn" id="help" title="Lancer une recherche RADAR" aria-label="Lancer une recherche RADAR">?</button>
         <button class="icon-btn" id="logout" title="Se déconnecter" aria-label="Se déconnecter">↪</button>
       </div>
@@ -74,7 +76,45 @@
     </section>
   </main>
   <dialog id="detail-dialog"><div class="dialog-shell"><button class="close-btn" data-close="detail-dialog" aria-label="Fermer">×</button><div id="detail-content"></div></div></dialog>
-  <dialog id="help-dialog"><div class="dialog-shell help-dialog"><button class="close-btn" data-close="help-dialog" aria-label="Fermer">×</button><h2>Actualiser tes recherches</h2><p>Le bouton « Actualiser » recharge les annonces déjà enregistrées dans Supabase. Seul ton Dot RADAR effectue la recherche sur Internet.</p><p>Copie la commande suivante, puis envoie-la à RADAR. Lorsqu'il a terminé, reviens ici et actualise le catalogue.</p><label for="radar-command">Commande RADAR</label><textarea id="radar-command" readonly rows="6">Actualise le catalogue RADAR WATCH : recherche les Sportsmatic à moins de 150 €, les Lord Matic à moins de 170 €, les King Quartz à moins de 130 €, les Seiko 7005 et 7006 à moins de 60 €, et les QZ à moins de 80 €. Enregistre et actualise uniquement les annonces vérifiables dans public.radar_watch_listings sans modifier mes choix personnels. Indique-moi le nombre d'annonces enregistrées.</textarea><button class="primary" id="copy-command">Copier la commande</button><p id="copy-status" role="status"></p><p class="fine">Aucune recherche automatique ni notification n'est lancée depuis cette application.</p></div></dialog>
+  <dialog id="help-dialog"><div class="dialog-shell help-dialog"><button class="close-btn" data-close="help-dialog" aria-label="Fermer">×</button><h2>Actualiser tes recherches</h2><p>Le bouton « Actualiser » recharge les annonces déjà enregistrées dans Supabase. Seul ton Dot RADAR effectue la recherche sur Internet.</p><p>Copie la commande suivante, puis envoie-la à RADAR. Lorsqu'il a terminé, reviens ici et actualise le catalogue.</p><label for="radar-command">Commande RADAR</label><textarea id="radar-command" readonly rows="6">Actualise le catalogue RADAR WATCH uniquement sur Vinted, eBay et Leboncoin, pour des annonces livrables en France (ou disponibles en remise en main propre en France). Recherche les Sportsmatic à moins de 150 €, les Lord Matic à moins de 170 €, les King Quartz à moins de 130 €, les Seiko 7005 et 7006 à moins de 60 €, et les QZ à moins de 80 €. Ne recherche aucune autre plateforme et conserve les anciennes annonces en base. Enregistre et actualise uniquement les annonces vérifiables dans public.radar_watch_listings sans modifier mes choix personnels. Indique-moi le nombre d'annonces enregistrées.</textarea><button class="primary" id="copy-command">Copier la commande</button><p id="copy-status" role="status"></p><p class="fine">Aucune recherche automatique ni notification n'est lancée depuis cette application.</p></div></dialog>
+  <dialog id="assistant-dialog">
+    <div class="dialog-shell assistant-shell">
+      <button class="close-btn" id="assistant-close" aria-label="Fermer">×</button>
+      <h2>Assistant d'achat RADAR</h2>
+      <p class="assistant-subtitle">Analyse et négociation, sans accès automatique à ton compte.</p>
+      <div class="assistant-tabs" role="group" aria-label="Assistant">
+        <button type="button" id="new-review" aria-pressed="true">Nouvelle demande</button>
+        <button type="button" id="review-list-tab" aria-pressed="false">Mes dossiers</button>
+      </div>
+      <section id="review-compose">
+        <form id="review-form">
+          <label for="review-kind">Que souhaites-tu faire ?</label>
+          <select id="review-kind"><option value="analysis">Analyser une montre</option><option value="reply">Préparer une réponse au vendeur</option></select>
+          <label for="review-title">Montre / titre de l'annonce</label>
+          <input id="review-title" maxlength="300" placeholder="Seiko Lord Matic 5606…">
+          <label for="review-url">Lien de l'annonce (facultatif)</label>
+          <input id="review-url" type="url" maxlength="2048" placeholder="https://…">
+          <label for="review-context">Description, état ou dernier message du vendeur</label>
+          <textarea id="review-context" maxlength="20000" rows="6" placeholder="Colle ici les informations utiles ou le texte auquel tu veux répondre. Ne transmets pas d'adresse, mot de passe ou données de paiement."></textarea>
+          <p class="fine">La demande est privée et enregistrée dans Supabase uniquement si tu la valides. RADAR préparera son avis à ta demande ; aucun message ne sera envoyé au vendeur.</p>
+          <button type="submit" class="primary" id="review-submit">Enregistrer la demande</button>
+        </form>
+        <p id="review-form-status" role="status"></p>
+      </section>
+      <section id="review-queue" hidden>
+        <div class="assistant-queue-toolbar">
+          <button class="secondary" id="review-refresh">↻ Actualiser les réponses</button>
+          <label class="assistant-check"><input id="review-archived" type="checkbox"> Archives</label>
+        </div>
+        <div class="assistant-instruction">
+          <p>Pour obtenir les réponses, envoie cette commande à ton Dot RADAR puis reviens ici.</p>
+          <button class="primary" id="review-copy-command">Copier la commande RADAR</button>
+        </div>
+        <p id="review-queue-status" role="status"></p>
+        <div id="review-dossiers"></div>
+      </section>
+    </div>
+  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <noscript>Active JavaScript pour accéder à ton catalogue.</noscript>
 </body>
