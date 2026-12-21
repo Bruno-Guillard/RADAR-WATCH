@@ -59,7 +59,7 @@
     try{
       const data=await RadarCloud.loadReviews();if(gen!==state.generation)return;
       state.rows=data.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
-      setStatus('review-queue-status','');renderQueue();
+      setStatus('review-queue-status','');renderQueue();document.dispatchEvent(new CustomEvent('radar:reviews',{detail:state.rows}));
     }catch(error){if(gen===state.generation)setStatus('review-queue-status',error.message||'Impossible de charger les dossiers.',true);}
     finally{if(gen===state.generation){state.loading=false;$('review-refresh').disabled=false;}}
   }
@@ -78,7 +78,7 @@
   }
   async function archive(row){
     try{
-      const saved=await RadarCloud.archiveReview(row.id,!row.archived);state.rows=state.rows.map(r=>r.id===saved.id?saved:r);renderQueue();
+      const saved=await RadarCloud.archiveReview(row.id,!row.archived);state.rows=state.rows.map(r=>r.id===saved.id?saved:r);renderQueue();document.dispatchEvent(new CustomEvent('radar:reviews',{detail:state.rows}));
     }catch(error){setStatus('review-queue-status',error.message||'Impossible de modifier le dossier.',true);}
   }
   function renderQueue(){
@@ -132,7 +132,8 @@
   });
   document.addEventListener('radar:login',e=>{state.user=e.detail;offerShare();});
   document.addEventListener('radar:logout',()=>{const wasSignedIn=!!state.user;state.generation++;state.user=null;state.rows=[];state.selectedListing=null;if(wasSignedIn)state.pendingShare=null;state.loading=false;state.saving=false;state.draftWritten=false;$('review-submit').disabled=false;$('review-refresh').disabled=false;$('review-form').reset();$('review-dossiers').replaceChildren();if($('assistant-dialog').open)$('assistant-dialog').close();});
-  document.addEventListener('radar:refresh',()=>{if(state.user&&$('assistant-dialog').open&&state.tab==='queue')loadReviews();});
+  document.addEventListener('radar:refresh',()=>{if(state.user)loadReviews();});
+  document.addEventListener('radar:followup',e=>{if(state.user&&e.detail)followUp(e.detail);});
   document.addEventListener('radar:analyse',e=>{
     const w=e.detail;if(!w||!state.user)return;
     const notes=[w.family&&('Famille : '+w.family),w.reference&&('Référence : '+w.reference),'Prix : '+euro(w.price_eur),w.platform&&('Plateforme : '+w.platform),w.condition_note&&('État apparent : '+w.condition_note),w.defects&&('Défauts : '+w.defects),w.highlights&&('Points intéressants : '+w.highlights)].filter(Boolean).join('\n');

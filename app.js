@@ -5,7 +5,7 @@
   const budgets=Object.fromEntries(FAMILIES);
   const allowedPlatform=w=>['vinted','ebay','leboncoin'].includes(String(w.platform||'').toLowerCase().replace(/[^a-z]/g,''));
   const names={available:'Disponible',unverified:'À vérifier',sold:'Vendue',removed:'Supprimée'};
-  const state={listings:[],choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
+  const state={listings:[],reviews:[],reviewsByListing:new Map(),choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
   let toastTimer,installPrompt=null,refreshVersion=0,authVersion=0;
   const euro=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:Number(n)%1===0?0:2}).format(Number(n));
   const date=v=>v?new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(new Date(v)):'Non renseignée';
@@ -26,7 +26,7 @@
   function showSignedOut(message=''){
     ++authVersion;++refreshVersion;
     document.dispatchEvent(new CustomEvent('radar:logout'));
-    state.user=null;state.listings=[];state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
+    state.user=null;state.listings=[];state.reviews=[];state.reviewsByListing.clear();state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
     $('catalogue').hidden=true;$('top-actions').hidden=true;$('signin').hidden=false;
     for(const id of ['detail-dialog','help-dialog'])if($(id).open)$(id).close();
     $('login-error').hidden=!message;$('login-error').textContent=message;
@@ -45,15 +45,47 @@
     try{
       const [listings,choices]=await Promise.all([RadarCloud.loadListings(),RadarCloud.loadChoices()]);
       if(generation!==refreshVersion||!state.user)return;
-      state.listings=listings.filter(allowedPlatform);state.choices=new Map(choices.map(c=>[c.listing_id,c]));state.loaded=true;
+      state.listings=listings.filter(allowedPlatform);indexReviews();state.choices=new Map(choices.map(c=>[c.listing_id,c]));state.loaded=true;
       setStatus('Catalogue synchronisé.');render();document.dispatchEvent(new CustomEvent('radar:refresh'));
     }catch(error){if(generation===refreshVersion)handleError(error);}
     finally{if(generation===refreshVersion){state.loading=false;$('refresh').disabled=false;$('refresh').textContent='↻ Actualiser';render();renderDetailButtons();}}
+  }
+  // Match a private review to its explicit listing ID, or to an unambiguous marketplace item URL.
+  // Never match by title: different vintage watches often have identical descriptions.
+  function listingKey(value){
+    const href=safeURL(value);if(!href)return null;
+    const u=new URL(href),host=u.hostname.toLowerCase().replace(/^(www|m)\./,'');
+    let m;
+    if(/^vinted\.(fr|com|de|es|it|be|nl|co\.uk|pt|pl|at|lu|ie)$/.test(host)&&(m=u.pathname.match(/^\/items\/(\d+)(?:[-/]|$)/)))return 'vinted:'+m[1];
+    if(/^ebay\.(fr|com|de|es|it|be|nl|co\.uk|at|ie|ch)$/.test(host)&&(m=u.pathname.match(/^\/itm\/(?:[^/]+\/)?(\d{6,})(?:\/|$)/)))return 'ebay:'+m[1];
+    if(host==='leboncoin.fr'&&(m=u.pathname.match(/\/(\d+)(?:\.htm)?\/?$/)))return 'leboncoin:'+m[1];
+    u.hash='';return u.href;
+  }
+  function indexReviews(){
+    const keys=new Map(),ids=new Set(state.listings.map(w=>w.id));state.reviewsByListing=new Map();
+    for(const w of state.listings){const key=listingKey(w.url);if(key)keys.set(key,keys.has(key)?null:w.id);}
+    for(const row of state.reviews){
+      if(row.archived)continue;
+      const id=row.listing_id? (ids.has(row.listing_id)?row.listing_id:null) : keys.get(listingKey(row.source_url));
+      if(!id)continue;
+      if(!state.reviewsByListing.has(id))state.reviewsByListing.set(id,[]);
+      state.reviewsByListing.get(id).push(row);
+    }
+    for(const rows of state.reviewsByListing.values())rows.sort((a,b)=>Date.parse(b.answered_at||b.created_at)-Date.parse(a.answered_at||a.created_at));
+  }
+  const linkedReviews=w=>state.reviewsByListing.get(w.id)||[];
+  const reviewReady=r=>Boolean(r.analysis||r.draft_message||r.suggested_offer_eur!=null);
+  function reviewBadge(w){
+    const rows=linkedReviews(w);if(!rows.length)return null;
+    const ready=rows.some(reviewReady),pending=rows.some(r=>r.status==='pending');
+    const b=el('button','catalogue-review-badge '+(ready?'ready':'pending'),ready?'✓ Analyse RADAR':pending?'◷ Analyse en attente':'✎ Dossier RADAR');
+    b.type='button';b.addEventListener('click',()=>openDetail(w));return b;
   }
   function matchesTab(w){
     const c=choice(w).choice;
     switch(state.tab){
       case 'favorite':return c==='favorite';
+      case 'analysed':return inCatalogue(w)&&linkedReviews(w).some(reviewReady);
       case 'excluded':return c==='excluded';
       case 'archived':return archived(w)&&c!=='excluded';
       case 'new':return inCatalogue(w)&&isNew(w);
@@ -104,6 +136,7 @@
     if(!$('empty').hidden){
       let title='Aucune annonce dans cette sélection',description='Essaie une autre famille, une autre plateforme ou un autre filtre.';
       if(!state.listings.length){title='Le catalogue attend RADAR';description='Dès que RADAR enregistre ses premières annonces dans Supabase, elles apparaissent ici. Lance une recherche dans ton Dot, puis actualise.';}
+      else if(state.tab==='analysed'){title='Aucune montre analysée dans cette sélection';description='Une fois traitées par RADAR, les analyses apparaissent dans la fiche de la montre correspondante.';}
       else if(state.tab==='favorite'&&!state.listings.some(w=>choice(w).choice==='favorite')){title='Aucun favori';description='Appuie sur une étoile pour retrouver une montre ici.';}
       else if(state.tab==='excluded'&&!state.listings.some(w=>choice(w).choice==='excluded')){title='Aucune montre écartée';description='Le symbole barré masque une annonce dans le catalogue principal. Tu peux toujours la retrouver ici.';}
       $('empty-title').textContent=title;$('empty-text').textContent=description;$('empty-action').hidden=!!state.listings.length;
@@ -150,6 +183,7 @@
     const h=el('h2','card-title'),hbtn=el('button','',w.title);hbtn.type='button';hbtn.addEventListener('click',()=>openDetail(w));h.append(hbtn);
     body.append(meta,h,el('p','reference',w.reference||w.family),priceBlock(w),el('span','fees',w.fees_eur!=null?'+ '+euro(w.fees_eur)+' de frais':'Frais non renseignés'));
     if(w.highlights)body.append(el('p','highlights',w.highlights));
+    const badge=reviewBadge(w);if(badge)body.append(badge);
     const actions=el('div','card-actions');actions.append(sourceLink(w),action(w,'favorite'),action(w,'excluded'));
     card.append(media,body,actions);return card;
   }
@@ -192,6 +226,47 @@
     const root=$('detail-buttons'),w=state.listings.find(x=>x.id===state.dialogId);
     if(root&&w)root.replaceChildren(action(w,'favorite',true),action(w,'excluded',true));
   }
+  function renderDetailReviews(){
+    const root=$('detail-reviews'),w=state.listings.find(x=>x.id===state.dialogId);
+    if(!root||!w)return;
+    const rows=linkedReviews(w);root.replaceChildren();root.hidden=!rows.length;
+    if(!rows.length)return;
+    root.append(el('h3','linked-review-heading','Analyse RADAR'));
+    const openFollowUp=row=>{$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:followup',{detail:{...row,listing_id:w.id,title:row.title||w.title,source_url:row.source_url||w.url}}));};
+    const renderEntry=row=>{
+      const item=el('div','linked-review-entry'),meta=el('div','review-card-meta');
+      const status=row.status==='completed'?'Réponse prête':row.status==='needs_info'?'Informations manquantes':'En attente';
+      meta.append(el('span','review-status '+row.status,status),el('span','',date(row.answered_at||row.created_at)),el('span','',row.request_kind==='reply'?'Réponse vendeur':'Analyse'));
+      item.append(meta);
+      if(row.analysis)item.append(el('p','review-body',row.analysis));
+      if(row.suggested_offer_eur!=null){const offer=el('div','linked-offer');offer.append(el('span','','Offre suggérée'),el('strong','',euro(row.suggested_offer_eur)));item.append(offer);}
+      if(row.draft_message){
+        item.append(el('h4','','Message au vendeur'),el('div','review-draft',row.draft_message));
+        const copy=el('button','primary','Copier le message');copy.type='button';
+        const feedback=el('p','copy-feedback');feedback.setAttribute('role','status');
+        copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(row.draft_message);feedback.textContent='Message copié.';}catch{feedback.textContent='Sélectionne et copie le message manuellement.';}});
+        item.append(copy,feedback);
+      }
+      if(row.status==='pending')item.append(el('p','review-context-summary','Demande enregistrée. Envoie la commande à RADAR depuis l’assistant pour obtenir sa réponse.'));
+      else {const b=el('button','secondary',row.status==='needs_info'?'Compléter / répondre au vendeur':'Préparer la suite de l’échange');b.type='button';b.addEventListener('click',()=>openFollowUp(row));item.append(b);}
+      return item;
+    };
+    // Keep the latest useful watch analysis visible, even after a seller follow-up.
+    const current=rows.find(r=>r.request_kind==='analysis'&&reviewReady(r))||rows.find(reviewReady)||rows[0];
+    const visible=[current];root.append(renderEntry(current));
+    const reply=rows.find(r=>r.id!==current.id&&r.request_kind==='reply'&&reviewReady(r)&&Date.parse(r.answered_at||r.created_at)>=Date.parse(current.answered_at||current.created_at));
+    if(reply){visible.push(reply);root.append(el('h4','linked-reply-heading','Dernier échange avec le vendeur'),renderEntry(reply));}
+    const others=rows.filter(r=>!visible.includes(r));
+    if(others.length){
+      const more=el('details','linked-review-history');
+      more.append(el('summary','','Autres analyses et échanges ('+others.length+')'));
+      for(const row of others)more.append(renderEntry(row));
+      root.append(more);
+    }
+  }
+  document.addEventListener('radar:reviews',e=>{
+    if(!state.user)return;state.reviews=Array.isArray(e.detail)?e.detail:[];indexReviews();render();if($('detail-dialog').open)renderDetailReviews();
+  });
   async function openDetail(w){
     state.dialogId=w.id;
     const layout=el('div','detail-layout'),ph=el('div','detail-photo-wrap');ph.append(photo(w,'detail-photo'));
@@ -200,8 +275,8 @@
     const lines=el('ul','detail-list');detailLine(lines,'Statut',names[w.availability]||'À vérifier');detailLine(lines,'Découverte',date(w.first_seen_at));detailLine(lines,'Vérification',date(w.last_checked_at));detailLine(lines,'Budget','< '+budgets[w.family]+' €');main.append(lines,sourceLink(w));
     const analyse=el('button','secondary detail-analyse','✎ Demander une analyse');analyse.type='button';analyse.addEventListener('click',()=>{$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:analyse',{detail:w}));});main.append(analyse);
     const buttons=el('div','detail-choices');buttons.id='detail-buttons';main.append(buttons);
-    const notes=el('div','detail-row');detailSection(notes,'État apparent',w.condition_note||'Non renseigné.');detailSection(notes,'Défauts et points à contrôler',w.defects);detailSection(notes,'Points intéressants',w.highlights);
-    const hs=el('section','detail-section'),hl=el('ul','detail-list');hs.append(el('h3','','Historique des prix'),hl);hl.append(el('li','','Chargement…'));notes.append(hs);layout.append(ph,main,notes);$('detail-content').replaceChildren(layout);renderDetailButtons();
+    const notes=el('div','detail-row'),reviews=el('section','linked-review');reviews.id='detail-reviews';reviews.hidden=true;notes.append(reviews);detailSection(notes,'État apparent',w.condition_note||'Non renseigné.');detailSection(notes,'Défauts et points à contrôler',w.defects);detailSection(notes,'Points intéressants',w.highlights);
+    const hs=el('section','detail-section'),hl=el('ul','detail-list');hs.append(el('h3','','Historique des prix'),hl);hl.append(el('li','','Chargement…'));notes.append(hs);layout.append(ph,main,notes);$('detail-content').replaceChildren(layout);renderDetailButtons();renderDetailReviews();
     if(!$('detail-dialog').open)$('detail-dialog').showModal();markSeen(w);
     try{
       const rows=await RadarCloud.loadHistory(w.id);
