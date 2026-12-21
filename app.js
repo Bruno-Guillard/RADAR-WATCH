@@ -5,7 +5,7 @@
   const budgets=Object.fromEntries(FAMILIES);
   const allowedPlatform=w=>['vinted','ebay','leboncoin'].includes(String(w.platform||'').toLowerCase().replace(/[^a-z]/g,''));
   const names={available:'Disponible',unverified:'À vérifier',sold:'Vendue',removed:'Supprimée'};
-  const state={listings:[],reviews:[],reviewsByListing:new Map(),choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
+  const state={listings:[],reviews:[],reviewsByListing:new Map(),personalFinds:new Map(),personalDialogKey:null,reviewsLoaded:false,choices:new Map(),tab:'catalogue',family:'',platform:'',sort:'recent',search:'',user:null,loading:false,working:new Set(),loaded:false,dialogId:null};
   let toastTimer,installPrompt=null,refreshVersion=0,authVersion=0;
   const euro=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:Number(n)%1===0?0:2}).format(Number(n));
   const date=v=>v?new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(new Date(v)):'Non renseignée';
@@ -26,7 +26,7 @@
   function showSignedOut(message=''){
     ++authVersion;++refreshVersion;
     document.dispatchEvent(new CustomEvent('radar:logout'));
-    state.user=null;state.listings=[];state.reviews=[];state.reviewsByListing.clear();state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
+    state.user=null;state.listings=[];state.reviews=[];state.reviewsByListing.clear();state.personalFinds.clear();state.personalDialogKey=null;state.reviewsLoaded=false;state.choices.clear();state.working.clear();state.loaded=false;state.loading=false;state.dialogId=null;state.tab='catalogue';state.family='';state.platform='';state.search='';state.sort='recent';
     $('catalogue').hidden=true;$('top-actions').hidden=true;$('signin').hidden=false;
     for(const id of ['detail-dialog','help-dialog'])if($(id).open)$(id).close();
     $('login-error').hidden=!message;$('login-error').textContent=message;
@@ -71,7 +71,28 @@
       if(!state.reviewsByListing.has(id))state.reviewsByListing.set(id,[]);
       state.reviewsByListing.get(id).push(row);
     }
-    for(const rows of state.reviewsByListing.values())rows.sort((a,b)=>Date.parse(b.answered_at||b.created_at)-Date.parse(a.answered_at||a.created_at));
+    const newest=(a,b)=>Date.parse(b.answered_at||b.created_at)-Date.parse(a.answered_at||a.created_at);
+    for(const rows of state.reviewsByListing.values())rows.sort(newest);
+    // A validated, manually shared link is a personal find. It stays separate from RADAR's discovered stock.
+    const manual=new Map();
+    for(const row of state.reviews){
+      if(row.archived||row.listing_id)continue;
+      const key=listingKey(row.source_url);if(!key)continue;
+      if(!manual.has(key))manual.set(key,[]);
+      manual.get(key).push(row);
+    }
+    state.personalFinds=new Map();
+    for(const [key,seeds] of manual){
+      const ordered=[...seeds].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
+      const listing=state.listings.find(w=>w.id===keys.get(key))||null;
+      const rows=listing?state.reviewsByListing.get(listing.id)||[]:[...seeds].sort(newest);
+      const url=safeURL(ordered[0].source_url),platform=listing?.platform||platformForURL(url);
+      const title=listing?.title||ordered.find(r=>r.title?.trim()&&!safeURL(r.title.trim()))?.title||'Annonce partagée';
+      state.personalFinds.set(key,{key,listing,rows,url,title,platform,created_at:ordered[0].created_at});
+    }
+  }
+  function platformForURL(url){
+    try{const u=new URL(url),host=u.hostname.toLowerCase().replace(/^(www|m)\./,'');if(/^vinted\./.test(host))return 'Vinted';if(/^ebay\./.test(host)||host==='ebay.to')return 'eBay';if(host==='leboncoin.fr')return 'Leboncoin';return host;}catch{return 'Annonce personnelle';}
   }
   const linkedReviews=w=>state.reviewsByListing.get(w.id)||[];
   const reviewReady=r=>Boolean(r.analysis||r.draft_message||r.suggested_offer_eur!=null);
@@ -117,6 +138,9 @@
     const latest=state.listings.reduce((a,w)=>w.last_checked_at&&(!a||new Date(w.last_checked_at)>new Date(a))?w.last_checked_at:a,null);
     $('last-check').textContent=latest?'Dernière annonce vérifiée : '+date(latest):'Aucune annonce vérifiée.';
     $('tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===state.tab)));
+    const personal=state.tab==='personal';
+    $('families').hidden=personal;$('platform-filter').hidden=personal;$('sort-filter').hidden=personal;$('personal-add').hidden=!personal;
+    if(personal){renderPersonal();return;}
     const fs=$('families'),familyScroll=fs.scrollLeft;fs.replaceChildren();
     for(const [family,limit] of [['',null],...FAMILIES]){
       const button=el('button','family');button.type='button';button.setAttribute('aria-pressed',String(state.family===family));button.append(el('strong','',family||'Toutes'));
@@ -131,7 +155,7 @@
     const availableText=rows.length===1?'1 annonce':rows.length+' annonces';
     $('result-count').textContent=state.loaded?availableText:(state.loading?'Chargement…':'');
     $('mark-all').hidden=!rows.some(isNew)||state.working.size>0||state.loading;
-    $('listings').replaceChildren(...rows.map(renderCard));
+    $('listings').replaceChildren(...rows.map(w=>renderCard(w)));
     $('empty').hidden=!!rows.length||state.loading||(!state.loaded);
     if(!$('empty').hidden){
       let title='Aucune annonce dans cette sélection',description='Essaie une autre famille, une autre plateforme ou un autre filtre.';
@@ -141,6 +165,30 @@
       else if(state.tab==='excluded'&&!state.listings.some(w=>choice(w).choice==='excluded')){title='Aucune montre écartée';description='Le symbole barré masque une annonce dans le catalogue principal. Tu peux toujours la retrouver ici.';}
       $('empty-title').textContent=title;$('empty-text').textContent=description;$('empty-action').hidden=!!state.listings.length;
     }
+  }
+  function renderPersonal(){
+    const q=plain(state.search.trim()),finds=[...state.personalFinds.values()]
+      .filter(f=>!q||plain([f.title,f.platform,f.listing?.reference,f.rows.map(r=>r.context).join(' ')].join(' ')).includes(q))
+      .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
+    $('result-count').textContent=state.reviewsLoaded?(finds.length===1?'1 montre personnelle':finds.length+' montres personnelles'):'Chargement…';
+    $('mark-all').hidden=true;$('listings').replaceChildren(...finds.map(renderPersonalCard));
+    $('empty').hidden=!!finds.length||!state.reviewsLoaded;
+    if(!$('empty').hidden){$('empty-title').textContent=q?'Aucune trouvaille correspondante':'Aucune trouvaille pour le moment';$('empty-text').textContent=q?'Essaie une autre recherche.':'Partage une annonce depuis Vinted ou ajoute son lien pour conserver ton analyse et tes échanges.';$('empty-action').hidden=true;}
+  }
+  function personalLink(f){
+    const link=el('a','view-link','Voir l’annonce');link.href=f.url;link.target='_blank';link.rel='noopener noreferrer';return link;
+  }
+  function renderPersonalCard(f){
+    if(f.listing)return renderCard(f.listing,true);
+    const card=el('article','watch-card personal-watch');card.dataset.personal=f.key;
+    const media=el('button','photo-button');media.type='button';media.setAttribute('aria-label','Afficher les détails : '+f.title);media.append(photo({title:f.title,image_url:null}));media.addEventListener('click',()=>openPersonalDetail(f));
+    const body=el('div','card-body'),meta=el('div','meta');meta.append(el('span','platform-name',f.platform),el('span','',shortDate(f.created_at)));
+    const h=el('h2','card-title'),hbtn=el('button','',f.title);hbtn.type='button';hbtn.addEventListener('click',()=>openPersonalDetail(f));h.append(hbtn);
+    const ready=f.rows.some(reviewReady),pending=f.rows.some(r=>r.status==='pending');
+    const badge=el('button','catalogue-review-badge '+(ready?'ready':'pending'),ready?'✓ Analyse RADAR':pending?'◷ Analyse en attente':'✎ Dossier RADAR');badge.type='button';badge.addEventListener('click',()=>openPersonalDetail(f));
+    body.append(meta,h,el('p','reference','Ajoutée par toi'),badge);
+    const actions=el('div','card-actions personal-actions'),open=el('button','secondary','Voir la fiche');open.type='button';open.addEventListener('click',()=>openPersonalDetail(f));actions.append(personalLink(f),open);
+    card.append(media,body,actions);return card;
   }
   function photo(w,cls='watch-photo'){
     const placeholder=()=>{const p=el('div','photo-placeholder');p.append(el('span','','◷'),el('small','','Photo indisponible'));return p;};
@@ -176,12 +224,13 @@
     b.type='button';b.setAttribute('aria-pressed',String(current));b.setAttribute('aria-label',detail?b.textContent:(type==='favorite'?'Favori : ':'Écarter : ')+w.title);b.title=type==='favorite'?(current?'Retirer des favoris':'Ajouter aux favoris'):(current?'Rétablir dans le catalogue':'Écarter du catalogue');b.disabled=state.loading||state.working.has(w.id);
     b.addEventListener('click',()=>changeChoice(w,type));return b;
   }
-  function renderCard(w){
+  function renderCard(w,personal=false){
     const card=el('article','watch-card');card.dataset.id=w.id;
     const media=el('button','photo-button');media.type='button';media.setAttribute('aria-label','Afficher les détails : '+w.title);media.append(photo(w),tags(w));media.addEventListener('click',()=>openDetail(w));
     const body=el('div','card-body'),meta=el('div','meta');meta.append(el('span','platform-name',w.platform),el('span','',shortDate(w.first_seen_at)));
     const h=el('h2','card-title'),hbtn=el('button','',w.title);hbtn.type='button';hbtn.addEventListener('click',()=>openDetail(w));h.append(hbtn);
     body.append(meta,h,el('p','reference',w.reference||w.family),priceBlock(w),el('span','fees',w.fees_eur!=null?'+ '+euro(w.fees_eur)+' de frais':'Frais non renseignés'));
+    if(personal)body.append(el('span','personal-card-note','Ajoutée par toi'));
     if(w.highlights)body.append(el('p','highlights',w.highlights));
     const badge=reviewBadge(w);if(badge)body.append(badge);
     const actions=el('div','card-actions');actions.append(sourceLink(w),action(w,'favorite'),action(w,'excluded'));
@@ -227,17 +276,23 @@
     if(root&&w)root.replaceChildren(action(w,'favorite',true),action(w,'excluded',true));
   }
   function renderDetailReviews(){
-    const root=$('detail-reviews'),w=state.listings.find(x=>x.id===state.dialogId);
-    if(!root||!w)return;
-    const rows=linkedReviews(w);root.replaceChildren();root.hidden=!rows.length;
+    const root=$('detail-reviews'),personal=state.personalFinds.get(state.personalDialogKey),w=state.listings.find(x=>x.id===state.dialogId)||personal?.listing;
+    if(!root||(!w&&!personal))return;
+    const rows=personal?personal.rows:linkedReviews(w);root.replaceChildren();root.hidden=!rows.length;
     if(!rows.length)return;
     root.append(el('h3','linked-review-heading','Analyse RADAR'));
-    const openFollowUp=row=>{$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:followup',{detail:{...row,listing_id:w.id,title:row.title||w.title,source_url:row.source_url||w.url}}));};
+    const openFollowUp=row=>{$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:followup',{detail:{...row,listing_id:w?.id||null,title:row.title||w?.title||personal?.title,source_url:row.source_url||w?.url||personal?.url}}));};
     const renderEntry=row=>{
       const item=el('div','linked-review-entry'),meta=el('div','review-card-meta');
       const status=row.status==='completed'?'Réponse prête':row.status==='needs_info'?'Informations manquantes':'En attente';
       meta.append(el('span','review-status '+row.status,status),el('span','',date(row.answered_at||row.created_at)),el('span','',row.request_kind==='reply'?'Réponse vendeur':'Analyse'));
       item.append(meta);
+      if(row.context){
+        const marker='Nouveau message du vendeur :\n',i=row.context.lastIndexOf(marker);
+        const info=el('details','linked-review-context');
+        const received=row.request_kind==='reply'&&i>=0?row.context.slice(i+marker.length).trim():row.context;
+        info.append(el('summary','',row.request_kind==='reply'?'Message reçu / contexte':'Informations transmises'),el('p','review-context-summary',received||row.context));item.append(info);
+      }
       if(row.analysis)item.append(el('p','review-body',row.analysis));
       if(row.suggested_offer_eur!=null){const offer=el('div','linked-offer');offer.append(el('span','','Offre suggérée'),el('strong','',euro(row.suggested_offer_eur)));item.append(offer);}
       if(row.draft_message){
@@ -265,10 +320,20 @@
     }
   }
   document.addEventListener('radar:reviews',e=>{
-    if(!state.user)return;state.reviews=Array.isArray(e.detail)?e.detail:[];indexReviews();render();if($('detail-dialog').open)renderDetailReviews();
+    if(!state.user)return;state.reviews=Array.isArray(e.detail)?e.detail:[];state.reviewsLoaded=true;indexReviews();render();if($('detail-dialog').open)renderDetailReviews();
   });
+  function openPersonalDetail(f){
+    if(f.listing){openDetail(f.listing);return;}
+    state.dialogId=null;state.personalDialogKey=f.key;
+    const root=el('div','personal-detail');root.append(el('p','detail-label',f.platform+' · Trouvaille personnelle'),el('h2','personal-detail-title',f.title),el('p','detail-label','Ajoutée le '+date(f.created_at)));
+    const actions=el('div','personal-detail-actions'),link=personalLink(f);const reply=el('button','secondary','Ajouter une réponse du vendeur');reply.type='button';
+    reply.addEventListener('click',()=>{const current=state.personalFinds.get(f.key)||f;const last=current.rows[0];$('detail-dialog').close();document.dispatchEvent(new CustomEvent('radar:followup',{detail:{...last,listing_id:current.listing?.id||null,title:current.title,source_url:current.url}}));});
+    actions.append(link,reply);root.append(actions);
+    const reviews=el('section','linked-review');reviews.id='detail-reviews';root.append(reviews);
+    $('detail-content').replaceChildren(root);renderDetailReviews();if(!$('detail-dialog').open)$('detail-dialog').showModal();
+  }
   async function openDetail(w){
-    state.dialogId=w.id;
+    state.personalDialogKey=null;state.dialogId=w.id;
     const layout=el('div','detail-layout'),ph=el('div','detail-photo-wrap');ph.append(photo(w,'detail-photo'));
     const main=el('div','detail-main');main.append(el('p','detail-label',w.platform+' · '+w.family),el('h2','',w.title),el('p','reference',w.reference||'Référence non confirmée'),priceBlock(w),el('p','fees',w.fees_eur!=null?'+ '+euro(w.fees_eur)+' de frais · Total '+euro(Number(w.price_eur)+Number(w.fees_eur)):'Frais non renseignés'));
     if(w.original_currency&&w.original_currency!=='EUR'&&w.original_price!=null)main.append(el('p','detail-label','Prix d’origine : '+w.original_price+' '+w.original_currency));
@@ -297,10 +362,11 @@
   $('sort').addEventListener('change',e=>{state.sort=e.target.value;render();});
   $('search').addEventListener('input',e=>{state.search=e.target.value;render();});
   $('mark-all').addEventListener('click',markAll);
+  $('personal-add').addEventListener('click',()=>document.dispatchEvent(new CustomEvent('radar:personal-add')));
   function openHelp(){if(!$('help-dialog').open)$('help-dialog').showModal();}
   $('help').addEventListener('click',openHelp);$('empty-action').addEventListener('click',openHelp);
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
-  $('detail-dialog').addEventListener('close',()=>state.dialogId=null);
+  $('detail-dialog').addEventListener('close',()=>{state.dialogId=null;state.personalDialogKey=null;});
   for(const id of ['detail-dialog','help-dialog'])$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).close();});
   $('copy-command').addEventListener('click',async()=>{
     try{await navigator.clipboard.writeText($('radar-command').value);$('copy-status').textContent='Commande copiée. Colle-la dans RADAR.';}catch{$('radar-command').focus();$('radar-command').select();$('copy-status').textContent='Sélectionne et copie le texte.';}

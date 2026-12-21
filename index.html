@@ -57,6 +57,7 @@
       <div class="toolbar">
         <nav class="tabs" aria-label="Vue du catalogue" id="tabs">
           <button data-tab="catalogue" aria-pressed="true">Tout</button>
+          <button data-tab="personal" aria-pressed="false">Mes trouvailles</button>
           <button data-tab="new" aria-pressed="false">Nouvelles</button>
           <button data-tab="favorite" aria-pressed="false">★ Favoris</button>
           <button data-tab="analysed" aria-pressed="false">Analysées</button>
@@ -67,10 +68,10 @@
         <section class="families" id="families" aria-label="Familles de montres"></section>
         <div class="filters">
           <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Rechercher une référence, un cadran..." aria-label="Rechercher des annonces"></label>
-          <label class="select-wrap"><span>Plateforme</span><select id="platform" aria-label="Plateforme"><option value="">Toutes</option></select></label>
-          <label class="select-wrap"><span>Trier par</span><select id="sort" aria-label="Trier par"><option value="recent">Plus récentes</option><option value="priceAsc">Prix croissant</option><option value="priceDesc">Prix décroissant</option><option value="drop">Plus forte baisse</option></select></label>
+          <label class="select-wrap" id="platform-filter"><span>Plateforme</span><select id="platform" aria-label="Plateforme"><option value="">Toutes</option></select></label>
+          <label class="select-wrap" id="sort-filter"><span>Trier par</span><select id="sort" aria-label="Trier par"><option value="recent">Plus récentes</option><option value="priceAsc">Prix croissant</option><option value="priceDesc">Prix décroissant</option><option value="drop">Plus forte baisse</option></select></label>
         </div>
-        <div class="results-line"><p id="result-count"></p><button class="text-btn" id="mark-all" hidden>Tout marquer comme vu</button></div>
+        <div class="results-line"><p id="result-count"></p><button class="primary personal-add" id="personal-add" hidden>＋ Ajouter une montre</button><button class="text-btn" id="mark-all" hidden>Tout marquer comme vu</button></div>
       </div>
       <div id="listings" class="watch-grid" aria-live="polite"></div>
       <div id="empty" class="empty" hidden><div class="empty-icon">⌖</div><h2 id="empty-title"></h2><p id="empty-text"></p><button id="empty-action" class="secondary" hidden>Préparer une recherche RADAR</button></div>
@@ -93,7 +94,7 @@
           <select id="review-kind"><option value="analysis">Analyser une montre</option><option value="reply">Préparer une réponse au vendeur</option></select>
           <label for="review-title">Montre / titre de l'annonce</label>
           <input id="review-title" maxlength="300" placeholder="Seiko Lord Matic 5606…">
-          <label for="review-url">Lien de l'annonce (facultatif)</label>
+          <label for="review-url" id="review-url-label">Lien de l'annonce (facultatif)</label>
           <input id="review-url" type="url" maxlength="2048" placeholder="https://…">
           <label for="review-context">Description, état ou dernier message du vendeur</label>
           <textarea id="review-context" maxlength="20000" rows="6" placeholder="Colle ici les informations utiles ou le texte auquel tu veux répondre. Ne transmets pas d'adresse, mot de passe ou données de paiement."></textarea>
